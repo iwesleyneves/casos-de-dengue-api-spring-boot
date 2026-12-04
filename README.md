@@ -2,7 +2,7 @@
 
 API REST para **registrar e consultar casos de dengue**, com dados do paciente, endereço, sintomas, local de internação e evolução do caso. Desenvolvida com **Spring Boot**, **Spring Data JPA** e **MySQL**, com preenchimento de endereço pela API pública **ViaCEP**.
 
-Projeto prático da disciplina de **DAD 2025** (IFAM).
+Projeto prático da disciplina de **DAD 2025** (IFAM). O front-end em React está em [caso-dengue-frondend](https://github.com/iwesleyneves/caso-dengue-frondend).
 
 ## 🎯 Finalidade
 
@@ -18,19 +18,17 @@ Também é um projeto de aprendizado: aplica uma API REST em camadas (controller
 |---|---|---|
 | `id` | Long | Identificador (gerado automaticamente) |
 | `nome` | String | Nome do paciente |
-| `dataNascimento` | Date | Data de nascimento |
+| `dataNascimento` | Data | Data de nascimento |
 | `idade` | Integer | Idade |
 | `sexo` | String | Sexo |
 | `cep`, `logradouro`, `numero`, `complemento`, `bairro`, `municipio`, `estado` | String | Endereço |
-| `dataInicioSintomas` | Date | Data de início dos sintomas |
+| `dataInicioSintomas` | Data | Data de início dos sintomas |
 | `sintomas` | Lista | Sintomas do paciente (muitos-para-muitos) |
 | `evolucao` | Objeto | Evolução do caso (muitos-para-um) |
 | `localInternacao` | Objeto | Local de internação (muitos-para-um) |
 | `estadoCivil` | Objeto | Estado civil (muitos-para-um) |
 
-**Tabelas de apoio:** `Sintoma`, `Evolucao`, `LocalInternacao` e `EstadoCivil`.
-
-A relação entre casos e sintomas usa a tabela intermediária `caso_sintoma`.
+**Tabelas de apoio:** `Sintoma`, `Evolucao`, `LocalInternacao` e `EstadoCivil`. A relação entre casos e sintomas usa a tabela intermediária `caso_sintoma`.
 
 ## 🧠 Como funciona
 
@@ -48,8 +46,8 @@ Cliente (Postman / app)
   MySQL        → tabelas das entidades
 ```
 
-- **Controller:** um por entidade, com o CRUD, mais o `HomeController` (rota inicial). <!-- confirmar o que o Home retorna -->
-- **Service:** regras de cada entidade. No cadastro e na atualização de casos, o `CasoDengueController` usa `CasoDengueDTO`, que o service converte em entidade.
+- **Controller:** um por entidade, mais o `HomeController` (rota inicial).
+- **Service:** regras de cada entidade. No cadastro e na atualização de casos, o service converte o `CasoDengueDTO` em entidade, buscando sintomas, evolução, local de internação e estado civil pelos ids informados.
 - **Repository:** interfaces Spring Data JPA, uma por entidade.
 - **DTO:** `CasoDengueDTO` (entrada de casos) e `ViaCepResponseDTO` (resposta do ViaCEP).
 - As tabelas são geradas pelo Hibernate a partir das classes do pacote `model`.
@@ -57,7 +55,22 @@ Cliente (Postman / app)
 
 ### 📮 Integração com o ViaCEP
 
-O `ViaCepService` consulta a API pública [ViaCEP](https://viacep.com.br) e devolve o endereço de um CEP em `ViaCepResponseDTO`. A rota `GET /api/casos/viacep/{cep}` permite buscar o endereço antes de cadastrar o caso, para preencher logradouro, bairro, município e estado.
+O `ViaCepService` consulta a API pública [ViaCEP](https://viacep.com.br) e devolve o endereço de um CEP em `ViaCepResponseDTO`. A rota `GET /api/casos/viacep/{cep}` permite buscar o endereço antes de cadastrar o caso.
+
+Resposta (campos do `ViaCepResponseDTO`):
+
+```json
+{
+  "cep": "69036-110",
+  "logradouro": "...",
+  "complemento": "",
+  "bairro": "...",
+  "localidade": "Manaus",
+  "uf": "AM"
+}
+```
+
+No cadastro do caso, `localidade` corresponde a `municipio` e `uf` corresponde a `estado`.
 
 > Requer acesso à internet.
 
@@ -88,18 +101,25 @@ git clone https://github.com/iwesleyneves/casos-de-dengue-api-spring-boot.git
 cd casos-de-dengue-api-spring-boot
 ```
 
-2. Configure `src/main/resources/application.properties` com os dados do seu MySQL:
+2. Em `src/main/resources/application.properties`, ajuste usuário e senha do seu MySQL:
 
 ```properties
-spring.datasource.url=jdbc:mysql://localhost:3306/casos_dengue?createDatabaseIfNotExist=true&useSSL=false
+spring.application.name=aplicacao-spring-boot-2025
+
+# data source
+spring.datasource.driver-class-name=com.mysql.jdbc.Driver
+spring.datasource.url=jdbc:mysql://localhost/dengue_banco?createDatabaseIfNotExist=true&useSSL=false
 spring.datasource.username=seu_usuario
 spring.datasource.password=sua_senha
 
+# jpa properties
 spring.jpa.hibernate.ddl-auto=update
-spring.jpa.show-sql=true
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQL8Dialect
+spring.jpa.properties.hibernate.show_sql=true
+spring.jpa.properties.hibernate.format_sql=true
 ```
 
-<!-- confirmar: nome do banco e propriedades reais -->
+O banco `dengue_banco` e as tabelas são criados automaticamente na primeira execução.
 
 ## ▶️ Como executar
 
@@ -115,7 +135,7 @@ No Windows:
 mvnw.cmd spring-boot:run
 ```
 
-A API ficará disponível em **http://localhost:8080**.
+A API ficará disponível em **http://localhost:8080**. Ao acessar a rota inicial (`GET /`), ela responde `Web service Restful executando`.
 
 Para gerar o `.jar`:
 
@@ -139,22 +159,29 @@ java -jar target/aplicacao-spring-boot-2025-0.0.1-SNAPSHOT.jar
 
 ### Tabelas de apoio
 
-<!-- confirmar rotas conforme cada controller -->
+| Método | Endpoint | Descrição | Respostas |
+|---|---|---|---|
+| `GET` | `/api/sintomas` | Lista os sintomas | `200` com a lista, `204` se vazio |
 
-| Recurso | Base da rota |
-|---|---|
-| Sintomas | `/api/sintomas` |
-| Estado civil | `/api/estados-civis` |
-| Locais de internação | `/api/locais-internacao` |
-| Evoluções | `/api/evolucoes` |
+<!-- confirmar: rotas de evolução, local de internação e estado civil (mesmo padrão: GET /api/<recurso>) -->
+
+### Rota inicial
+
+| Método | Endpoint | Retorno |
+|---|---|---|
+| `GET` | `/` | `Web service Restful executando` |
 
 ## 🧪 Como usar (Postman)
 
-### 1. Cadastrar os dados de apoio
+### 1. Tenha os dados de apoio no banco
 
-Cadastre antes os sintomas, estados civis, locais de internação e evoluções, para poder vinculá-los ao caso.
+Para cadastrar um caso é preciso informar **ids** de sintomas, evolução, local de internação e estado civil, então essas tabelas (`sintoma`, `evolucao`, `local_internacao` e `estado_civil`) precisam ter registros. Confira os ids disponíveis com:
 
-### 2. Consultar um CEP
+```http
+GET http://localhost:8080/api/sintomas
+```
+
+### 2. Consultar um CEP (opcional)
 
 ```http
 GET http://localhost:8080/api/casos/viacep/69036110
@@ -180,15 +207,15 @@ Content-Type: application/json
   "bairro": "Compensa",
   "municipio": "Manaus",
   "estado": "AM",
+  "sintomasIds": [1, 2],
   "dataInicioSintomas": "2025-03-10",
-  "sintomas": [1, 2],
-  "evolucao": 1,
-  "localInternacao": 1,
-  "estadoCivil": 1
+  "evolucaoId": 1,
+  "localInternacaoId": 1,
+  "estadoCivilId": 1
 }
 ```
 
-<!-- confirmar: nomes e formato dos campos do CasoDengueDTO (ex.: ids de sintomas, evolução, local e estado civil) -->
+As datas usam o formato `AAAA-MM-DD`.
 
 ### 4. Consultar, atualizar e excluir
 
