@@ -72,8 +72,9 @@ public class CasoDengueController {
     }
 
 
-    public ResponseEntity<CasoDengue> atualizar(@PathVariable Long id, @RequestBody CasoDengueDTO casoDengueDTO){
-        try {
+   @PutMapping(value = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+public ResponseEntity<CasoDengue> atualizar(@PathVariable Long id, @RequestBody CasoDengueDTO casoDengueDTO){
+   try {
             CasoDengue casoDengueAtualizado = casoDengueService.atualizarCasoComDTO(id, casoDengueDTO);
             return new ResponseEntity<>(casoDengueAtualizado, HttpStatus.OK);
         } catch (IllegalArgumentException e){
