@@ -1,6 +1,6 @@
 # 🦟 API de Casos de Dengue
 
-API REST para **registrar e consultar casos de dengue**, com os dados do paciente, sintomas, local de internação e evolução do caso. Desenvolvida com **Spring Boot**, **Spring Data JPA** e **MySQL**.
+API REST para **registrar e consultar casos de dengue**, com dados do paciente, endereço, sintomas, local de internação e evolução do caso. Desenvolvida com **Spring Boot**, **Spring Data JPA** e **MySQL**, com preenchimento de endereço pela API pública **ViaCEP**.
 
 Projeto prático da disciplina de **DAD 2025** (IFAM).
 
@@ -8,44 +8,58 @@ Projeto prático da disciplina de **DAD 2025** (IFAM).
 
 Centralizar em um banco de dados as informações sobre casos de dengue e permitir cadastrar, consultar, atualizar e remover esses registros por meio de uma API. Serve de base para o acompanhamento da doença e de back-end para outras aplicações (sites, apps, painéis).
 
-Também é um projeto de aprendizado: aplica uma API REST em camadas (controller, model, repository) com persistência em banco relacional.
+Também é um projeto de aprendizado: aplica uma API REST em camadas (controller, service, repository, model e DTO), persistência em banco relacional com relacionamentos e consumo de uma API externa.
 
-## 🧩 Entidades
+## 🧩 Modelo de dados
 
-| Entidade | Papel no sistema |
-|---|---|
-| `CasoDengue` | Registro principal do caso de dengue |
-| `Sintoma` | Sintomas apresentados pelo paciente |
-| `EstadoCivil` | Estado civil do paciente |
-| `LocalInternacao` | Onde o paciente ficou internado |
-| `Evolucao` | Desfecho/evolução do caso |
+**`CasoDengue`** é a entidade principal:
 
-<!-- confirmar: campos de cada entidade e relacionamentos (ex.: CasoDengue → Sintoma, EstadoCivil, LocalInternacao, Evolucao) -->
+| Campo | Tipo | Descrição |
+|---|---|---|
+| `id` | Long | Identificador (gerado automaticamente) |
+| `nome` | String | Nome do paciente |
+| `dataNascimento` | Date | Data de nascimento |
+| `idade` | Integer | Idade |
+| `sexo` | String | Sexo |
+| `cep`, `logradouro`, `numero`, `complemento`, `bairro`, `municipio`, `estado` | String | Endereço |
+| `dataInicioSintomas` | Date | Data de início dos sintomas |
+| `sintomas` | Lista | Sintomas do paciente (muitos-para-muitos) |
+| `evolucao` | Objeto | Evolução do caso (muitos-para-um) |
+| `localInternacao` | Objeto | Local de internação (muitos-para-um) |
+| `estadoCivil` | Objeto | Estado civil (muitos-para-um) |
+
+**Tabelas de apoio:** `Sintoma`, `Evolucao`, `LocalInternacao` e `EstadoCivil`.
+
+A relação entre casos e sintomas usa a tabela intermediária `caso_sintoma`.
 
 ## 🧠 Como funciona
 
-O cliente (Postman, front-end, app) envia requisições HTTP com dados em JSON. A API processa e grava no MySQL.
+O cliente (Postman, front-end, app) envia requisições HTTP com dados em JSON. A API processa o pedido e grava no MySQL.
 
 ```
 Cliente (Postman / app)
       ↓ HTTP + JSON
   Controller   → recebe a requisição e devolve a resposta
       ↓
+  Service      → regras de negócio
+      ↓
   Repository   → acesso ao banco (Spring Data JPA)
       ↓
-  MySQL        → tabelas das entidades acima
+  MySQL        → tabelas das entidades
 ```
 
-- Cada entidade tem seu próprio controller com o CRUD básico.
-- As tabelas são geradas pelo Hibernate a partir das classes do pacote `model`. <!-- confirmar ddl-auto -->
-- O `HomeController` responde a rota inicial da aplicação. <!-- confirmar o que retorna -->
+- **Controller:** um por entidade, com o CRUD, mais o `HomeController` (rota inicial). <!-- confirmar o que o Home retorna -->
+- **Service:** regras de cada entidade. No cadastro e na atualização de casos, o `CasoDengueController` usa `CasoDengueDTO`, que o service converte em entidade.
+- **Repository:** interfaces Spring Data JPA, uma por entidade.
+- **DTO:** `CasoDengueDTO` (entrada de casos) e `ViaCepResponseDTO` (resposta do ViaCEP).
+- As tabelas são geradas pelo Hibernate a partir das classes do pacote `model`.
+- CORS liberado para qualquer origem (`@CrossOrigin(origins = "*")`), o que facilita o uso por um front-end.
 
-| Operação | Método HTTP | O que faz |
-|---|---|---|
-| Criar | `POST` | Cadastra um registro |
-| Ler | `GET` | Lista ou busca registros |
-| Atualizar | `PUT` | Altera um registro existente |
-| Excluir | `DELETE` | Remove um registro |
+### 📮 Integração com o ViaCEP
+
+O `ViaCepService` consulta a API pública [ViaCEP](https://viacep.com.br) e devolve o endereço de um CEP em `ViaCepResponseDTO`. A rota `GET /api/casos/viacep/{cep}` permite buscar o endereço antes de cadastrar o caso, para preencher logradouro, bairro, município e estado.
+
+> Requer acesso à internet.
 
 ## 🛠️ Tecnologias
 
@@ -54,6 +68,7 @@ Cliente (Postman / app)
 - Spring Web
 - Spring Data JPA (Hibernate)
 - MySQL (`mysql-connector-j`)
+- API ViaCEP
 - Maven (wrapper incluso)
 
 ## ✅ Pré-requisitos
@@ -62,6 +77,7 @@ Cliente (Postman / app)
 - MySQL em execução
 - Postman (ou outro cliente HTTP)
 - Git
+- Conexão com a internet (para o ViaCEP)
 
 ## ⚙️ Configuração
 
@@ -108,40 +124,78 @@ Para gerar o `.jar`:
 java -jar target/aplicacao-spring-boot-2025-0.0.1-SNAPSHOT.jar
 ```
 
-## 🔌 Como usar (Postman)
+## 🔌 Endpoints
 
-1. Abra o Postman e crie uma nova requisição.
-2. Escolha o método e a URL do recurso, por exemplo `http://localhost:8080/sintomas`.
-3. Para `POST` e `PUT`, use **Body → raw → JSON**:
+### Casos de dengue — `/api/casos`
 
-```json
-{
-  "nome": "Febre alta"
-}
-```
+| Método | Endpoint | Descrição | Respostas |
+|---|---|---|---|
+| `GET` | `/api/casos` | Lista todos os casos | `200` com a lista, `204` se vazio |
+| `GET` | `/api/casos/{id}` | Busca um caso pelo ID | `200`, `404` |
+| `POST` | `/api/casos` | Cadastra um caso | `201`, `400`, `500` |
+| `PUT` | `/api/casos/{id}` | Atualiza um caso | `200`, `404`, `500` |
+| `DELETE` | `/api/casos/{id}` | Exclui um caso | `204`, `404`, `500` |
+| `GET` | `/api/casos/viacep/{cep}` | Consulta endereço pelo CEP | `200` |
 
-<!-- confirmar: campos reais de cada entidade -->
-
-4. Clique em **Send** e confira a resposta.
-
-### Endpoints
+### Tabelas de apoio
 
 <!-- confirmar rotas conforme cada controller -->
 
-| Recurso | Base da rota | Operações |
-|---|---|---|
-| Casos de dengue | `/casos` | `POST`, `GET`, `PUT`, `DELETE` |
-| Sintomas | `/sintomas` | `POST`, `GET`, `PUT`, `DELETE` |
-| Estado civil | `/estados-civis` | `POST`, `GET`, `PUT`, `DELETE` |
-| Locais de internação | `/locais-internacao` | `POST`, `GET`, `PUT`, `DELETE` |
-| Evoluções | `/evolucoes` | `POST`, `GET`, `PUT`, `DELETE` |
-| Home | `/` | `GET` |
+| Recurso | Base da rota |
+|---|---|
+| Sintomas | `/api/sintomas` |
+| Estado civil | `/api/estados-civis` |
+| Locais de internação | `/api/locais-internacao` |
+| Evoluções | `/api/evolucoes` |
 
-### Fluxo sugerido
+## 🧪 Como usar (Postman)
 
-1. Cadastre os dados de apoio: **sintomas**, **estados civis**, **locais de internação** e **evoluções**.
-2. Cadastre o **caso de dengue**, vinculando esses dados.
-3. Consulte com `GET`, corrija com `PUT` e remova com `DELETE`.
+### 1. Cadastrar os dados de apoio
+
+Cadastre antes os sintomas, estados civis, locais de internação e evoluções, para poder vinculá-los ao caso.
+
+### 2. Consultar um CEP
+
+```http
+GET http://localhost:8080/api/casos/viacep/69036110
+```
+
+### 3. Cadastrar um caso
+
+```http
+POST http://localhost:8080/api/casos
+Content-Type: application/json
+```
+
+```json
+{
+  "nome": "Maria da Silva",
+  "dataNascimento": "1990-05-20",
+  "idade": 35,
+  "sexo": "F",
+  "cep": "69036110",
+  "logradouro": "Rua Exemplo",
+  "numero": "100",
+  "complemento": "Casa",
+  "bairro": "Compensa",
+  "municipio": "Manaus",
+  "estado": "AM",
+  "dataInicioSintomas": "2025-03-10",
+  "sintomas": [1, 2],
+  "evolucao": 1,
+  "localInternacao": 1,
+  "estadoCivil": 1
+}
+```
+
+<!-- confirmar: nomes e formato dos campos do CasoDengueDTO (ex.: ids de sintomas, evolução, local e estado civil) -->
+
+### 4. Consultar, atualizar e excluir
+
+- `GET /api/casos` — lista todos
+- `GET /api/casos/1` — busca o caso de ID 1
+- `PUT /api/casos/1` — corpo JSON igual ao do cadastro
+- `DELETE /api/casos/1` — remove o caso
 
 ## 📁 Estrutura
 
@@ -151,12 +205,13 @@ java -jar target/aplicacao-spring-boot-2025-0.0.1-SNAPSHOT.jar
 ├── src
 │   └── main
 │       ├── java/edu/ifam/dad/aplicacao_spring_boot_2025
-│       │   ├── controle    # CasoDengue, EstadoCivil, Evolucao, Home,
-│       │   │               # LocalInternacao e Sintoma Controller
-│       │   ├── model       # CasoDengue, EstadoCivil, Evolucao,
-│       │   │               # LocalInternacao e Sintoma
-│       │   └── ...         # repositórios <!-- confirmar -->
-│       └── resources       # application.properties
+│       │   ├── controlle    # CasoDengue, EstadoCivil, Evolucao, Home,
+│       │   │                # LocalInternacao e Sintoma Controller
+│       │   ├── service      # regras de negócio + ViaCepService
+│       │   ├── repository   # interfaces JPA
+│       │   ├── model        # entidades
+│       │   └── dto          # CasoDengueDTO e ViaCepResponseDTO
+│       └── resources        # application.properties
 ├── pom.xml
 └── mvnw / mvnw.cmd
 ```
